@@ -1,0 +1,198 @@
+/* Custom styles for WebRTC Video Conferencing */
+
+/* Smooth transitions */
+* {
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Video grid container */
+.video-grid {
+    display: grid;
+    gap: 1rem;
+    width: 100%;
+    height: 100%;
+}
+
+/* Video element styling */
+video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 0.5rem;
+    background-color: #000;
+}
+
+/* Video container */
+.video-container {
+    position: relative;
+    background-color: #1a1a1a;
+    border-radius: 0.5rem;
+    overflow: hidden;
+    min-height: 200px;
+}
+
+/* Participant name overlay */
+.participant-name {
+    position: absolute;
+    bottom: 0.5rem;
+    left: 0.5rem;
+    background-color: rgba(0, 0, 0, 0.7);
+    color: white;
+    padding: 0.25rem 0.75rem;
+    border-radius: 0.25rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    z-index: 10;
+}
+
+/* Connection status indicator */
+.connection-status {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+    z-index: 10;
+}
+
+.connection-status.connected {
+    background-color: #10b981;
+    box-shadow: 0 0 0.5rem #10b981;
+}
+
+.connection-status.connecting {
+    background-color: #f59e0b;
+    box-shadow: 0 0 0.5rem #f59e0b;
+    animation: pulse 2s infinite;
+}
+
+.connection-status.disconnected {
+    background-color: #ef4444;
+    box-shadow: 0 0 0.5rem #ef4444;
+}
+
+@keyframes pulse {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.5;
+    }
+}
+
+/* Screen share indicator */
+.screen-share-indicator {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    background-color: rgba(59, 130, 246, 0.9);
+    color: white;
+    padding: 0.25rem 0.75rem;
+    border-radius: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    z-index: 10;
+}
+
+/* Control buttons */
+.control-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 50%;
+    border: none;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-size: 1.25rem;
+}
+
+.control-button:hover {
+    transform: scale(1.1);
+}
+
+.control-button.active {
+    background-color: #3b82f6;
+    color: white;
+}
+
+.control-button.inactive {
+    background-color: #6b7280;
+    color: white;
+}
+
+.control-button.danger {
+    background-color: #ef4444;
+    color: white;
+}
+
+.control-button.danger:hover {
+    background-color: #dc2626;
+}
+
+/* Responsive video grid */
+@media (max-width: 640px) {
+    .video-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (min-width: 641px) and (max-width: 1024px) {
+    .video-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+@media (min-width: 1025px) {
+    .video-grid {
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    }
+}
+
+/* Loading spinner */
+.spinner {
+    border: 3px solid rgba(255, 255, 255, 0.3);
+    border-top: 3px solid white;
+    border-radius: 50%;
+    width: 2rem;
+    height: 2rem;
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+/* Error message styling */
+.error-message {
+    animation: slideDown 0.3s ease;
+}
+
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Muted/Video off indicators */
+.muted-indicator {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background-color: rgba(0, 0, 0, 0.7);
+    color: white;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    z-index: 10;
+}
+

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebRTC Video Conferencing - Create Room</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md">
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-bold text-gray-800 mb-2">Video Conferencing</h1>
+            <p class="text-gray-600">Start or join a video call</p>
+        </div>
+
+        <form id="roomForm" class="space-y-6">
+            <div>
+                <label for="displayName" class="block text-sm font-medium text-gray-700 mb-2">
+                    Your Display Name
+                </label>
+                <input 
+                    type="text" 
+                    id="displayName" 
+                    required
+                    placeholder="Enter your name"
+                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition"
+                    maxlength="50"
+                >
+            </div>
+
+            <div id="roomCreationSection">
+                <button 
+                    type="submit" 
+                    id="createRoomBtn"
+                    class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-6 rounded-lg transition duration-200 shadow-lg hover:shadow-xl"
+                >
+                    Create New Room
+                </button>
+            </div>
+
+            <div id="roomLinkSection" class="hidden space-y-4">
+                <div class="bg-gray-50 p-4 rounded-lg">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                        Room Link
+                    </label>
+                    <div class="flex gap-2">
+                        <input 
+                            type="text" 
+                            id="roomLink" 
+                            readonly
+                            class="flex-1 px-4 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                        >
+                        <button 
+                            type="button" 
+                            id="copyBtn"
+                            class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg transition text-sm font-medium"
+                        >
+                            Copy
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex gap-3">
+                    <button 
+                        type="button" 
+                        id="shareBtn"
+                        class="flex-1 bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-6 rounded-lg transition duration-200"
+                    >
+                        Share Link
+                    </button>
+                    <button 
+                        type="button" 
+                        id="joinRoomBtn"
+                        class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-6 rounded-lg transition duration-200"
+                    >
+                        Join Room
+                    </button>
+                </div>
+            </div>
+        </form>
+
+        <div id="errorMessage" class="hidden mt-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded-lg text-sm"></div>
+    </div>
+
+    <script>
+        // Generate unique room ID
+        function generateRoomId() {
+            return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+        }
+
+        // Get current URL origin
+        function getOrigin() {
+            return window.location.origin;
+        }
+
+        // DOM elements
+        const roomForm = document.getElementById('roomForm');
+        const displayNameInput = document.getElementById('displayName');
+        const createRoomBtn = document.getElementById('createRoomBtn');
+        const roomCreationSection = document.getElementById('roomCreationSection');
+        const roomLinkSection = document.getElementById('roomLinkSection');
+        const roomLinkInput = document.getElementById('roomLink');
+        const copyBtn = document.getElementById('copyBtn');
+        const shareBtn = document.getElementById('shareBtn');
+        const joinRoomBtn = document.getElementById('joinRoomBtn');
+        const errorMessage = document.getElementById('errorMessage');
+
+        let currentRoomId = null;
+        let currentDisplayName = null;
+
+        // Handle form submission
+        roomForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const displayName = displayNameInput.value.trim();
+            
+            if (!displayName) {
+                showError('Please enter your display name');
+                return;
+            }
+
+            currentDisplayName = displayName;
+            currentRoomId = generateRoomId();
+            const roomUrl = `${getOrigin()}/room/${currentRoomId}?name=${encodeURIComponent(displayName)}`;
+            
+            roomLinkInput.value = roomUrl;
+            roomCreationSection.classList.add('hidden');
+            roomLinkSection.classList.remove('hidden');
+            hideError();
+        });
+
+        // Copy to clipboard
+        copyBtn.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(roomLinkInput.value);
+                copyBtn.textContent = 'Copied!';
+                copyBtn.classList.add('bg-green-600', 'hover:bg-green-700');
+                copyBtn.classList.remove('bg-gray-600', 'hover:bg-gray-700');
+                
+                setTimeout(() => {
+                    copyBtn.textContent = 'Copy';
+                    copyBtn.classList.remove('bg-green-600', 'hover:bg-green-700');
+                    copyBtn.classList.add('bg-gray-600', 'hover:bg-gray-700');
+                }, 2000);
+            } catch (err) {
+                // Fallback for older browsers
+                roomLinkInput.select();
+                document.execCommand('copy');
+                copyBtn.textContent = 'Copied!';
+                setTimeout(() => {
+                    copyBtn.textContent = 'Copy';
+                }, 2000);
+            }
+        });
+
+        // Share link using Web Share API
+        shareBtn.addEventListener('click', async () => {
+            if (navigator.share) {
+                try {
+                    await navigator.share({
+                        title: 'Join my video call',
+                        text: `Join my video call room: ${currentRoomId}`,
+                        url: roomLinkInput.value
+                    });
+                } catch (err) {
+                    if (err.name !== 'AbortError') {
+                        console.error('Error sharing:', err);
+                    }
+                }
+            } else {
+                // Fallback to copy
+                copyBtn.click();
+            }
+        });
+
+        // Join room
+        joinRoomBtn.addEventListener('click', () => {
+            if (currentRoomId && currentDisplayName) {
+                window.location.href = `/room/${currentRoomId}?name=${encodeURIComponent(currentDisplayName)}`;
+            }
+        });
+
+        // Error handling
+        function showError(message) {
+            errorMessage.textContent = message;
+            errorMessage.classList.remove('hidden');
+        }
+
+        function hideError() {
+            errorMessage.classList.add('hidden');
+        }
+
+        // Check if joining from URL
+        const urlParams = new URLSearchParams(window.location.search);
+        const joinRoomId = urlParams.get('room');
+        const joinName = urlParams.get('name');
+
+        if (joinRoomId && joinName) {
+            displayNameInput.value = joinName;
+            currentDisplayName = joinName;
+            currentRoomId = joinRoomId;
+            const roomUrl = `${getOrigin()}/room/${joinRoomId}?name=${encodeURIComponent(joinName)}`;
+            roomLinkInput.value = roomUrl;
+            roomCreationSection.classList.add('hidden');
+            roomLinkSection.classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
+
