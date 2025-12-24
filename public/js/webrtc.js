@@ -108,15 +108,26 @@ class WebRTCManager {
      * Create a new RTCPeerConnection for a peer
      */
     createPeerConnection(socketId) {
+        // Check if connection already exists
+        if (this.peerConnections.has(socketId)) {
+            console.warn(`Peer connection already exists for ${socketId}, reusing it`);
+            return this.peerConnections.get(socketId);
+        }
+        
+        console.log(`Creating new peer connection for ${socketId}`);
         const peerConnection = new RTCPeerConnection({
             iceServers: this.iceServers
         });
 
         // Add local stream tracks to peer connection
         if (this.localStream) {
+            console.log(`Adding ${this.localStream.getTracks().length} tracks to peer connection for ${socketId}`);
             this.localStream.getTracks().forEach(track => {
+                console.log(`Adding ${track.kind} track (${track.id}) to peer connection`);
                 peerConnection.addTrack(track, this.localStream);
             });
+        } else {
+            console.warn(`No local stream available when creating peer connection for ${socketId}`);
         }
 
         // Handle ICE candidates
@@ -197,22 +208,55 @@ class WebRTCManager {
      * Handle new participant joining
      */
     async handleParticipantJoined(socketId, displayName) {
-        console.log(`New participant joined: ${socketId} (${displayName})`);
+        console.log(`=== Handling Participant Joined ===`);
+        console.log(`Socket ID: ${socketId}, Display Name: ${displayName}`);
+        console.log(`My socket ID: ${this.signalingClient.socketId}`);
+        
+        // Don't create connection to self
+        if (socketId === this.signalingClient.socketId) {
+            console.log('Skipping self connection');
+            return;
+        }
+        
+        // Check if connection already exists
+        if (this.peerConnections.has(socketId)) {
+            console.log(`Peer connection already exists for ${socketId}, skipping`);
+            return;
+        }
+        
+        // Wait for local stream to be ready
+        if (!this.localStream) {
+            console.warn('Local stream not ready, waiting 1 second...');
+            setTimeout(() => {
+                if (this.localStream) {
+                    console.log('Local stream ready, retrying participant join');
+                    this.handleParticipantJoined(socketId, displayName);
+                } else {
+                    console.error('Local stream still not ready after wait');
+                }
+            }, 1000);
+            return;
+        }
         
         // Create peer connection
+        console.log(`Creating peer connection for ${socketId}`);
         const peerConnection = this.createPeerConnection(socketId);
 
         // Create and send offer
         try {
+            console.log(`Creating offer for ${socketId}`);
             const offer = await peerConnection.createOffer({
                 offerToReceiveAudio: true,
                 offerToReceiveVideo: true
             });
 
+            console.log(`Setting local description for ${socketId}`);
             await peerConnection.setLocalDescription(offer);
+            
+            console.log(`Sending offer to ${socketId}`);
             this.signalingClient.sendOffer(offer, socketId);
         } catch (error) {
-            console.error('Error creating offer:', error);
+            console.error(`Error creating/sending offer for ${socketId}:`, error);
             this.cleanupPeer(socketId);
         }
     }
@@ -221,24 +265,40 @@ class WebRTCManager {
      * Handle incoming offer
      */
     async handleOffer(offer, fromSocketId) {
-        console.log('Handling offer from:', fromSocketId);
+        console.log(`=== Handling Offer ===`);
+        console.log(`From socket ID: ${fromSocketId}`);
+        console.log(`My socket ID: ${this.signalingClient.socketId}`);
+        console.log(`Offer type: ${offer.type}`);
+
+        // Don't handle offer from self
+        if (fromSocketId === this.signalingClient.socketId) {
+            console.log('Ignoring offer from self');
+            return;
+        }
 
         let peerConnection = this.peerConnections.get(fromSocketId);
         
         // Create peer connection if it doesn't exist
         if (!peerConnection) {
+            console.log(`Creating new peer connection for incoming offer from ${fromSocketId}`);
             peerConnection = this.createPeerConnection(fromSocketId);
+        } else {
+            console.log(`Using existing peer connection for ${fromSocketId}`);
         }
 
         try {
+            console.log(`Setting remote description for ${fromSocketId}`);
             await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
             
             // Create and send answer
+            console.log(`Creating answer for ${fromSocketId}`);
             const answer = await peerConnection.createAnswer();
+            console.log(`Setting local description for ${fromSocketId}`);
             await peerConnection.setLocalDescription(answer);
+            console.log(`Sending answer to ${fromSocketId}`);
             this.signalingClient.sendAnswer(answer, fromSocketId);
         } catch (error) {
-            console.error('Error handling offer:', error);
+            console.error(`Error handling offer from ${fromSocketId}:`, error);
             this.cleanupPeer(fromSocketId);
         }
     }
@@ -375,18 +435,35 @@ class WebRTCManager {
             return false;
         }
 
-        console.log('Toggling audio on LOCAL stream:', this.localStream.id);
+        console.log('=== Toggling Audio ===');
+        console.log('Local stream ID:', this.localStream.id);
         const audioTracks = this.localStream.getAudioTracks();
         console.log('Audio tracks found:', audioTracks.length);
         
         if (audioTracks.length > 0) {
             const isEnabled = audioTracks[0].enabled;
-            console.log('Current audio state:', isEnabled, 'Changing to:', !isEnabled);
+            const newState = !isEnabled;
+            console.log('Current audio state:', isEnabled, 'Changing to:', newState);
+            
             audioTracks.forEach(track => {
-                console.log('Setting audio track enabled to:', !isEnabled, 'Track ID:', track.id);
-                track.enabled = !isEnabled;
+                console.log('Setting audio track enabled to:', newState, 'Track ID:', track.id, 'Track state:', track.readyState);
+                track.enabled = newState;
+                
+                // Verify the change
+                console.log('Track enabled after change:', track.enabled);
             });
-            return !isEnabled;
+            
+            // Also update in all peer connections
+            this.peerConnections.forEach((peerConnection, socketId) => {
+                const senders = peerConnection.getSenders();
+                const audioSender = senders.find(s => s.track && s.track.kind === 'audio');
+                if (audioSender && audioSender.track) {
+                    console.log(`Updating audio track in peer connection ${socketId}`);
+                    audioSender.track.enabled = newState;
+                }
+            });
+            
+            return newState;
         }
         console.warn('No audio tracks found in local stream');
         return false;
@@ -445,16 +522,32 @@ class WebRTCManager {
                 throw new Error('No video track in screen share stream');
             }
 
+            // Replace video track in all peer connections
+            const replacePromises = [];
             this.peerConnections.forEach((peerConnection, socketId) => {
-                const sender = peerConnection.getSenders().find(s => 
+                const senders = peerConnection.getSenders();
+                console.log(`Replacing video track for ${socketId}, found ${senders.length} senders`);
+                
+                const videoSender = senders.find(s => 
                     s.track && s.track.kind === 'video'
                 );
-                if (sender) {
-                    sender.replaceTrack(videoTrack).catch(error => {
+                
+                if (videoSender) {
+                    console.log(`Replacing video track for ${socketId}`);
+                    const promise = videoSender.replaceTrack(videoTrack).then(() => {
+                        console.log(`Successfully replaced video track for ${socketId}`);
+                    }).catch(error => {
                         console.error(`Error replacing track for ${socketId}:`, error);
                     });
+                    replacePromises.push(promise);
+                } else {
+                    console.warn(`No video sender found for ${socketId}`);
                 }
             });
+            
+            // Wait for all track replacements
+            await Promise.all(replacePromises);
+            console.log('All video tracks replaced for screen sharing');
 
             // Update local video element
             if (this.localVideoElement) {
@@ -516,14 +609,30 @@ class WebRTCManager {
             if (this.localStream) {
                 const videoTrack = this.localStream.getVideoTracks()[0];
                 
+                if (!videoTrack) {
+                    console.warn('No video track in local stream to restore');
+                    return;
+                }
+                
+                const replacePromises = [];
                 this.peerConnections.forEach((peerConnection, socketId) => {
-                    const sender = peerConnection.getSenders().find(s => 
+                    const senders = peerConnection.getSenders();
+                    const videoSender = senders.find(s => 
                         s.track && s.track.kind === 'video'
                     );
-                    if (sender && videoTrack) {
-                        sender.replaceTrack(videoTrack);
+                    if (videoSender) {
+                        console.log(`Restoring camera track for ${socketId}`);
+                        const promise = videoSender.replaceTrack(videoTrack).then(() => {
+                            console.log(`Successfully restored camera track for ${socketId}`);
+                        }).catch(error => {
+                            console.error(`Error restoring track for ${socketId}:`, error);
+                        });
+                        replacePromises.push(promise);
                     }
                 });
+                
+                await Promise.all(replacePromises);
+                console.log('All video tracks restored to camera');
 
                 // Update local video element
                 if (this.localVideoElement) {

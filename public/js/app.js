@@ -43,10 +43,18 @@ class VideoConferenceApp {
         }
         
         const urlParams = new URLSearchParams(window.location.search);
-        this.displayName = urlParams.get('name') || 'Anonymous';
+        const nameParam = urlParams.get('name');
+        
+        // Only set displayName if name parameter exists and is not empty
+        if (nameParam && nameParam.trim() !== '') {
+            this.displayName = nameParam.trim();
+        } else {
+            this.displayName = null; // Explicitly set to null if no name
+        }
         
         console.log('Extracted roomId:', this.roomId);
-        console.log('Extracted displayName:', this.displayName);
+        console.log('Name parameter from URL:', nameParam);
+        console.log('Display name set to:', this.displayName);
 
         // Check if we have a valid room ID
         if (!this.roomId || this.roomId === 'room' || this.roomId.length === 0) {
@@ -56,10 +64,10 @@ class VideoConferenceApp {
             return;
         }
 
-        // If no display name, show input
-        if (!this.displayName || this.displayName === 'Anonymous') {
-            console.log('No display name, showing input');
-            this.updateConnectionStatus('Please enter your name');
+        // If no display name, show input form
+        if (!this.displayName) {
+            console.log('No display name provided in URL, showing name input form');
+            this.updateConnectionStatus('Please enter your name to join');
             this.showNameInput();
             return;
         }
@@ -149,17 +157,44 @@ class VideoConferenceApp {
      * Show name input section
      */
     showNameInput() {
+        console.log('Showing name input section');
         const nameInputSection = document.getElementById('nameInputSection');
         const joinDisplayNameInput = document.getElementById('joinDisplayName');
         const joinWithNameBtn = document.getElementById('joinWithNameBtn');
 
+        if (!nameInputSection || !joinDisplayNameInput || !joinWithNameBtn) {
+            console.error('Name input elements not found in DOM');
+            this.showError('Name input form not found. Please refresh the page.');
+            return;
+        }
+
+        // Show the input section
         nameInputSection.classList.remove('hidden');
         this.uiManager.initialize('videoGrid');
+        
+        // Clear any previous value and focus
+        joinDisplayNameInput.value = '';
+        joinDisplayNameInput.focus();
 
-        joinWithNameBtn.addEventListener('click', () => {
+        // Remove any existing event listeners by replacing the button
+        const newJoinBtn = joinWithNameBtn.cloneNode(true);
+        joinWithNameBtn.parentNode.replaceChild(newJoinBtn, joinWithNameBtn);
+
+        // Handle Enter key on input
+        joinDisplayNameInput.onkeypress = (e) => {
+            if (e.key === 'Enter') {
+                newJoinBtn.click();
+            }
+        };
+
+        // Handle join button click
+        newJoinBtn.addEventListener('click', () => {
             const name = joinDisplayNameInput.value.trim();
-            if (name) {
+            console.log('Join button clicked, name entered:', name);
+            
+            if (name && name.length > 0) {
                 this.displayName = name;
+                console.log('Display name set to:', this.displayName);
                 nameInputSection.classList.add('hidden');
                 this.updateRoomDisplay();
                 this.setupEventHandlers();
@@ -178,6 +213,14 @@ class VideoConferenceApp {
                         this.joinRoom();
                     });
                 }
+            } else {
+                console.warn('Empty name provided, showing error');
+                // Show visual feedback
+                joinDisplayNameInput.style.borderColor = '#ef4444';
+                joinDisplayNameInput.focus();
+                setTimeout(() => {
+                    joinDisplayNameInput.style.borderColor = '';
+                }, 2000);
             }
         });
     }
@@ -247,18 +290,71 @@ class VideoConferenceApp {
                 this.showError(error.message);
             }
 
-            // Handle existing participants
+            // Handle existing participants - create peer connections for them
             if (data.participants && data.participants.length > 0) {
+                console.log('Found existing participants:', data.participants);
                 data.participants.forEach(participant => {
+                    console.log('Storing and connecting to existing participant:', participant.socketId, participant.displayName);
                     this.participants.set(participant.socketId, participant.displayName);
+                    
+                    // Create peer connection for existing participant
+                    // Wait for local stream to be ready, then create connection
+                    if (this.webrtcManager) {
+                        // Wait a bit for local stream to be initialized
+                        setTimeout(() => {
+                            if (this.webrtcManager && this.webrtcManager.localStream) {
+                                console.log(`Creating connection to existing participant: ${participant.socketId}`);
+                                this.webrtcManager.handleParticipantJoined(participant.socketId, participant.displayName);
+                            } else {
+                                console.warn('Local stream not ready yet for existing participant connection');
+                            }
+                        }, 500);
+                    }
                 });
+            } else {
+                console.log('No existing participants in room');
             }
         });
 
         this.signalingClient.on('ParticipantJoined', (data) => {
-            console.log('Participant joined:', data);
+            console.log('=== Participant Joined Event ===');
+            console.log('Socket ID:', data.socketId);
+            console.log('Display Name:', data.displayName);
+            
+            // Store participant name IMMEDIATELY
             this.participants.set(data.socketId, data.displayName);
+            console.log('Participant stored. Current participants:', Array.from(this.participants.entries()));
             this.updateParticipantCount();
+            
+            // Create peer connection for new participant
+            if (this.webrtcManager) {
+                // Wait a bit to ensure local stream is ready
+                setTimeout(() => {
+                    if (this.webrtcManager && this.webrtcManager.localStream) {
+                        console.log(`Creating connection to new participant: ${data.socketId}`);
+                        this.webrtcManager.handleParticipantJoined(data.socketId, data.displayName);
+                    } else {
+                        console.warn('Local stream not ready yet, will retry');
+                        // Retry after another second
+                        setTimeout(() => {
+                            if (this.webrtcManager && this.webrtcManager.localStream) {
+                                this.webrtcManager.handleParticipantJoined(data.socketId, data.displayName);
+                            }
+                        }, 1000);
+                    }
+                }, 500);
+            } else {
+                console.warn('WebRTC manager not initialized yet');
+            }
+            
+            // Update UI if remote video already exists for this participant
+            if (this.webrtcManager) {
+                const remoteStream = this.webrtcManager.getRemoteStream(data.socketId);
+                if (remoteStream) {
+                    console.log('Remote stream already exists, updating name in UI');
+                    this.uiManager.updateParticipantName(data.socketId, data.displayName);
+                }
+            }
         });
 
         this.signalingClient.on('ParticipantLeft', (data) => {
@@ -283,9 +379,37 @@ class VideoConferenceApp {
     setupWebRTCCallbacks() {
         // Remote stream added
         this.webrtcManager.onRemoteStreamAdded = (socketId, stream) => {
-            const displayName = this.participants.get(socketId) || 'Unknown';
+            console.log('=== Remote Stream Added ===');
+            console.log('Socket ID:', socketId);
+            console.log('Stream ID:', stream.id);
+            console.log('Stream tracks:', stream.getTracks().map(t => `${t.kind}:${t.id}`));
+            
+            // Try to get display name from participants map
+            let displayName = this.participants.get(socketId);
+            console.log('Display name from participants map:', displayName);
+            console.log('All stored participants:', Array.from(this.participants.entries()));
+            
+            if (!displayName) {
+                console.warn('⚠️ No display name found for socketId:', socketId);
+                console.warn('This might be a timing issue - name may arrive later');
+                // Set a temporary name, will be updated when participant-joined event arrives
+                displayName = 'Connecting...';
+            }
+            
+            console.log('Adding remote video with name:', displayName);
             this.uiManager.addRemoteVideo(socketId, stream, displayName);
             this.updateParticipantCount();
+            
+            // If name was missing, check again after a short delay (in case it arrives late)
+            if (displayName === 'Connecting...') {
+                setTimeout(() => {
+                    const updatedName = this.participants.get(socketId);
+                    if (updatedName && updatedName !== 'Connecting...') {
+                        console.log('Updating name from "Connecting..." to:', updatedName);
+                        this.uiManager.updateParticipantName(socketId, updatedName);
+                    }
+                }, 1000);
+            }
         };
 
         // Remote stream removed
@@ -347,19 +471,31 @@ class VideoConferenceApp {
      * Join room
      */
     joinRoom() {
-        console.log('Joining room:', this.roomId, 'with name:', this.displayName);
-        if (this.roomId && this.displayName) {
-            this.showLoading('Joining room...');
-            this.updateConnectionStatus(`Joining room: ${this.roomId} as ${this.displayName}...`);
-            this.signalingClient.joinRoom(this.roomId, this.displayName);
-        } else {
-            console.error('Cannot join room: missing roomId or displayName', {
-                roomId: this.roomId,
-                displayName: this.displayName
-            });
-            this.showError('Missing room ID or display name');
-            this.updateConnectionStatus('Error: Missing room ID or display name');
+        console.log('=== Joining Room ===');
+        console.log('Room ID:', this.roomId);
+        console.log('Display Name:', this.displayName);
+        console.log('Socket ID:', this.socketId);
+        
+        if (!this.roomId) {
+            console.error('Cannot join: missing roomId');
+            this.showError('Missing room ID');
+            this.updateConnectionStatus('Error: Missing room ID');
+            return;
         }
+        
+        if (!this.displayName || this.displayName.trim() === '') {
+            console.error('Cannot join: missing or empty displayName');
+            this.showError('Please enter your display name');
+            this.updateConnectionStatus('Error: Missing display name');
+            // Show name input again
+            this.showNameInput();
+            return;
+        }
+        
+        this.showLoading('Joining room...');
+        this.updateConnectionStatus(`Joining room: ${this.roomId} as ${this.displayName}...`);
+        console.log('Calling signalingClient.joinRoom with:', this.roomId, this.displayName);
+        this.signalingClient.joinRoom(this.roomId, this.displayName);
     }
 
     /**

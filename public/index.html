@@ -121,7 +121,8 @@
 
             currentDisplayName = displayName;
             currentRoomId = generateRoomId();
-            const roomUrl = `${getOrigin()}/room/${currentRoomId}?name=${encodeURIComponent(displayName)}`;
+            // Generate room URL WITHOUT name parameter - each user should enter their own name
+            const roomUrl = `${getOrigin()}/room/${currentRoomId}`;
             
             roomLinkInput.value = roomUrl;
             roomCreationSection.classList.add('hidden');
@@ -195,11 +196,15 @@
         const joinRoomId = urlParams.get('room');
         const joinName = urlParams.get('name');
 
-        if (joinRoomId && joinName) {
-            displayNameInput.value = joinName;
-            currentDisplayName = joinName;
+        if (joinRoomId) {
+            // If room ID provided, pre-fill name if given, but don't include it in shareable link
+            if (joinName) {
+                displayNameInput.value = joinName;
+                currentDisplayName = joinName;
+            }
             currentRoomId = joinRoomId;
-            const roomUrl = `${getOrigin()}/room/${joinRoomId}?name=${encodeURIComponent(joinName)}`;
+            // Generate shareable link WITHOUT name parameter
+            const roomUrl = `${getOrigin()}/room/${joinRoomId}`;
             roomLinkInput.value = roomUrl;
             roomCreationSection.classList.add('hidden');
             roomLinkSection.classList.remove('hidden');
